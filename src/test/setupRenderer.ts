@@ -91,12 +91,59 @@ if (typeof window !== 'undefined') {
 
     // Mock alert
     (window as any).alert = vi.fn();
+
+    // Ensure Web Storage works reliably under Node 25+/26 + jsdom
+    let workingStorage: Storage | null = null;
+    try {
+        const descriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
+        const candidate = descriptor?.value;
+        if (candidate && typeof candidate.getItem === 'function' && typeof candidate.clear === 'function') {
+            workingStorage = candidate;
+        }
+    } catch {
+        workingStorage = null;
+    }
+
+    if (!workingStorage) {
+        const store = new Map<string, string>();
+        workingStorage = {
+            get length() {
+                return store.size;
+            },
+            clear() {
+                store.clear();
+            },
+            getItem(key: string) {
+                return store.has(key) ? store.get(key)! : null;
+            },
+            key(index: number) {
+                return Array.from(store.keys())[index] ?? null;
+            },
+            removeItem(key: string) {
+                store.delete(key);
+            },
+            setItem(key: string, value: string) {
+                store.set(key, String(value));
+            },
+        };
+    }
+
+    Object.defineProperty(window, 'localStorage', {
+        value: workingStorage,
+        configurable: true,
+        writable: true,
+    });
+    Object.defineProperty(globalThis, 'localStorage', {
+        value: workingStorage,
+        configurable: true,
+        writable: true,
+    });
 }
 
-// Mock LocalStorage if needed (jsdom usually supports it, but ensure reset)
+// Reset localStorage and mocks only safely
 beforeEach(() => {
-    if (typeof localStorage !== 'undefined') {
-        localStorage.clear();
+    if (typeof window !== 'undefined' && typeof window.localStorage?.clear === 'function') {
+        window.localStorage.clear();
     }
     vi.clearAllMocks();
 });

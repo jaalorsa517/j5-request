@@ -139,10 +139,12 @@ export class RequestExecutor {
         const reqParams = request.params || {};
 
         try {
-            // 1. Pre-request Script
+            // 1. Pre-request Script (non-blocking Worker Thread when available)
             if (request.preRequestScript) {
                 const context: ExecutionContext = { environment: currentEnv };
-                const result = this.scriptExecuter.execute(request.preRequestScript, context);
+                const result = typeof this.scriptExecuter.executeAsync === 'function'
+                    ? await this.scriptExecuter.executeAsync(request.preRequestScript, context)
+                    : await this.scriptExecuter.execute(request.preRequestScript, context);
                 if (result.success === false) {
                     return {
                         success: false,
@@ -220,7 +222,7 @@ export class RequestExecutor {
 
             const executionTime = Date.now() - startTime;
 
-            // 4. Post-response Script
+            // 4. Post-response Script (non-blocking Worker Thread when available)
             if (request.postResponseScript) {
                 const context: ExecutionContext = { 
                     environment: currentEnv,
@@ -231,7 +233,9 @@ export class RequestExecutor {
                         data: response.data
                     }
                 };
-                const postResult = this.scriptExecuter.execute(request.postResponseScript, context);
+                const postResult = typeof this.scriptExecuter.executeAsync === 'function'
+                    ? await this.scriptExecuter.executeAsync(request.postResponseScript, context)
+                    : await this.scriptExecuter.execute(request.postResponseScript, context);
                 if (postResult.success === false) {
                     return {
                         success: false,

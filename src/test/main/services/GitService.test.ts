@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { GitService } from '@/main/services/GitService';
-import simpleGit from 'simple-git';
+import { simpleGit } from 'simple-git';
 import fs from 'fs/promises';
 
 vi.mock('simple-git', () => ({
-    default: vi.fn(),
+    simpleGit: vi.fn(),
     CheckRepoActions: { IS_REPO_ROOT: 'IS_REPO_ROOT' }
 }));
 vi.mock('fs/promises');
