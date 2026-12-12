@@ -1,4 +1,4 @@
-import simpleGit, { SimpleGit, CheckRepoActions } from 'simple-git';
+import { simpleGit, type SimpleGit, CheckRepoActions } from 'simple-git';
 import path from 'path';
 import fs from 'fs/promises';
 

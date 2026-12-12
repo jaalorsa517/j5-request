@@ -32,6 +32,24 @@ describe('Worker', () => {
         expect(mockParentPort.postMessage).toHaveBeenCalledWith({ type: 'pong', original: 'ping' });
     });
 
+    it('formats JSON payloads via format-response task', async () => {
+        await import('@/worker/worker');
+
+        mockParentPort._emit('message', {
+            type: 'format-response',
+            id: 42,
+            body: '{"hello":"world"}',
+            mode: 'pretty',
+        });
+
+        expect(mockParentPort.postMessage).toHaveBeenCalledWith({
+            type: 'format-response:result',
+            id: 42,
+            formatted: '{\n  "hello": "world"\n}',
+            language: 'json',
+        });
+    });
+
     it('handles null parentPort', async () => {
         // This is tricky with top-level mocks. 
         // Let's just rely on the first test for positive case.

@@ -45,6 +45,11 @@ declare global {
                 findRepos: (workspacePath: string) => Promise<string[]>;
                 getFileContent: (repoPath: string, filePath: string, ref: string) => Promise<string>;
             };
+            app: {
+                getInfo: () => Promise<any>;
+                openExternal: (url: string) => Promise<void>;
+                onUpdaterStatus: (callback: (status: string, data?: any) => void) => () => void;
+            };
             request: {
                 execute: (request: Partial<J5Request>, environment: Record<string, string>, projectRoot?: string) => Promise<any>;
             };
@@ -58,7 +63,7 @@ declare global {
             export: {
                 toClipboard: (content: string) => Promise<void>;
                 toFile: (content: string, defaultName?: string) => Promise<string | null>;
-                generate: (request: Partial<J5Request> | J5Request[], format: string) => Promise<string>;
+                generate: (request: Partial<J5Request> | J5Request[], format: string, environment?: any) => Promise<string>;
             };
             environment: {
                 load: (filePath: string, projectPath?: string) => Promise<import('@/shared/types').J5Environment>;

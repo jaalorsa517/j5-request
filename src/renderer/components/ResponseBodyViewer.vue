@@ -1,43 +1,23 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { shallowRef, computed } from 'vue';
 import { useRequestStore } from '@/renderer/stores/request';
 import MonacoEditor from '@/renderer/components/MonacoEditor.vue';
+import { useResponseFormatter } from '@/renderer/composables/useResponseFormatter';
+import type { ResponseFormatMode } from '@/shared/utils/responseFormatter';
 
 const requestStore = useRequestStore();
 
 // UI State
-const activeTab = ref<'body' | 'headers'>('body');
-const formatMode = ref<'pretty' | 'raw'>('pretty');
+const activeTab = shallowRef<'body' | 'headers'>('body');
+const formatMode = shallowRef<ResponseFormatMode>('pretty');
 
-const responseBody = computed(() => {
-    if (!requestStore.response) return '';
-    const rawBody = requestStore.response.body;
-
-    if (formatMode.value === 'raw') {
-        return rawBody;
-    }
-
-    // Pretty mode logic
-    try {
-        const trimmed = rawBody.trim();
-        // Simple check if it might be JSON
-        if (typeof rawBody === 'string' && (trimmed.startsWith('{') || trimmed.startsWith('['))) {
-             const parsed = JSON.parse(rawBody);
-             return JSON.stringify(parsed, null, 2);
-        }
-    } catch {
-        // Fallback to raw if parsing fails
-    }
-    
-    return rawBody;
-});
-
-const responseLanguage = computed(() => {
-     // Simple detection
-     const text = requestStore.response?.body || '';
-     if (text.trim().startsWith('{') || text.trim().startsWith('[')) return 'json';
-     if (text.trim().startsWith('<')) return 'xml';
-     return 'plaintext';
+const {
+    formattedBody: responseBody,
+    language: responseLanguage,
+    isFormatting,
+} = useResponseFormatter({
+    body: () => requestStore.response?.body ?? '',
+    mode: formatMode,
 });
 
 const headersList = computed(() => {
@@ -70,6 +50,14 @@ const headersList = computed(() => {
             </div>
             
             <div class="actions" v-if="activeTab === 'body'">
+               <span
+                  v-if="isFormatting"
+                  class="responseBodyViewer_statusBadge responseBodyViewer_statusBadge--active"
+                  role="status"
+                  aria-live="polite"
+               >
+                  Formateando...
+               </span>
                <button 
                   class="action-btn"
                   :class="{ 'action-btn--active': formatMode === 'pretty' }"
@@ -164,7 +152,19 @@ const headersList = computed(() => {
 
 .actions {
     display: flex;
+    align-items: center;
     gap: 8px;
+}
+
+.responseBodyViewer_statusBadge {
+    font-size: 11px;
+    color: var(--text-secondary);
+    padding: 2px 6px;
+    border-radius: 3px;
+}
+
+.responseBodyViewer_statusBadge--active {
+    background-color: var(--bg-tertiary);
 }
 
 .action-btn {

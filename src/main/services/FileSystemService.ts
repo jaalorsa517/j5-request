@@ -1,41 +1,96 @@
 import fs from 'fs/promises';
 import path from 'path';
 import chokidar from 'chokidar';
-import { J5FileEntry } from '@/shared/types';
+import type { J5FileEntry } from '@/shared/types';
 import { parseJson, serializeJson } from '@/shared/utils/json-helpers';
+
+const MAX_CONCURRENT_FS_OPS = 32;
+
+/**
+ * Lightweight concurrency limiter to prevent EMFILE descriptor exhaustion
+ * while running parallel directory/file scans.
+ */
+function createConcurrencyLimiter(concurrency: number) {
+    let activeCount = 0;
+    const queue: Array<() => void> = [];
+
+    const next = () => {
+        activeCount--;
+        const pending = queue.shift();
+        if (pending) {
+            pending();
+        }
+    };
+
+    return async function runLimited<T>(task: () => Promise<T>): Promise<T> {
+        if (activeCount >= concurrency) {
+            await new Promise<void>((resolve) => {
+                queue.push(resolve);
+            });
+        }
+        activeCount++;
+        try {
+            return await task();
+        } finally {
+            next();
+        }
+    };
+}
+
+export function shouldIgnoreWatchedPath(rootDir: string, candidatePath: string): boolean {
+    const relative = path.relative(rootDir, candidatePath);
+    if (!relative || relative.startsWith('..')) {
+        return false;
+    }
+    const segments = relative.split(/[\\/]/);
+    return segments.some((segment) => segment.startsWith('.') || segment === 'node_modules');
+}
 
 export class FileSystemService {
     private watcher: ReturnType<typeof chokidar.watch> | null = null;
 
     async readDirRecursive(dirPath: string): Promise<J5FileEntry[]> {
+        const limit = createConcurrencyLimiter(MAX_CONCURRENT_FS_OPS);
+        return this.scanDirParallel(dirPath, limit);
+    }
+
+    private async scanDirParallel(
+        dirPath: string,
+        limit: <T>(task: () => Promise<T>) => Promise<T>
+    ): Promise<J5FileEntry[]> {
         try {
-            const entries = await fs.readdir(dirPath, { withFileTypes: true });
-            const results: J5FileEntry[] = [];
+            const entries = await limit(() => fs.readdir(dirPath, { withFileTypes: true }));
+            const directoryTasks: Array<Promise<J5FileEntry>> = [];
+            const fileEntries: J5FileEntry[] = [];
 
             for (const entry of entries) {
-                const fullPath = path.join(dirPath, entry.name);
-
                 // RF-01: Filter out hidden files and node_modules
                 if (entry.name.startsWith('.') || entry.name === 'node_modules') {
                     continue;
                 }
 
+                const fullPath = path.join(dirPath, entry.name);
+
                 if (entry.isDirectory()) {
-                    const children = await this.readDirRecursive(fullPath);
-                    results.push({
-                        name: entry.name,
-                        path: fullPath,
-                        type: 'directory',
-                        children
-                    });
+                    directoryTasks.push(
+                        this.scanDirParallel(fullPath, limit).then((children) => ({
+                            name: entry.name,
+                            path: fullPath,
+                            type: 'directory' as const,
+                            children,
+                        }))
+                    );
                 } else if (entry.name.endsWith('.j5request')) {
-                    results.push({
+                    fileEntries.push({
                         name: entry.name,
                         path: fullPath,
-                        type: 'file'
+                        type: 'file',
                     });
                 }
             }
+
+            const directoryEntries = await Promise.all(directoryTasks);
+            const results = [...directoryEntries, ...fileEntries];
 
             // Sort directories first, then files
             return results.sort((a, b) => {
@@ -80,7 +135,6 @@ export class FileSystemService {
      */
     async saveImportedRequests(requests: any[], targetDir: string): Promise<string[]> {
         const savedPaths: string[] = [];
-        // Ensure directory exists
         try {
             await fs.mkdir(targetDir, { recursive: true });
         } catch (error: any) {
@@ -88,17 +142,14 @@ export class FileSystemService {
         }
 
         for (const req of requests) {
-            // Generate safe filename. 
-            // e.g. "GET Create User" -> "GET-Create-User.j5request"
             const safeName = (req.name || 'Request')
-                .replace(/[^a-z0-9]/gi, '-') // Replace non-alphanumeric with dash
-                .replace(/-+/g, '-') // Colapse dashes
-                .replace(/^-|-$/g, ''); // Trim dashes
+                .replace(/[^a-z0-9]/gi, '-')
+                .replace(/-+/g, '-')
+                .replace(/^-|-$/g, '');
 
             let filename = `${req.method || 'GET'}-${safeName}.j5request`;
             let filePath = path.join(targetDir, filename);
 
-            // Handle duplicates
             let counter = 1;
             while (await this.fileExists(filePath)) {
                 filename = `${req.method || 'GET'}-${safeName}-${counter}.j5request`;
@@ -112,9 +163,9 @@ export class FileSystemService {
         return savedPaths;
     }
 
-    private async fileExists(path: string): Promise<boolean> {
+    private async fileExists(targetPath: string): Promise<boolean> {
         try {
-            await fs.access(path);
+            await fs.access(targetPath);
             return true;
         } catch {
             return false;
@@ -134,46 +185,62 @@ export class FileSystemService {
     }
 
     async readAllRequests(dirPath: string): Promise<any[]> {
-        const requests: any[] = [];
-        try {
-            const entries = await fs.readdir(dirPath, { withFileTypes: true });
-
-            for (const entry of entries) {
-                const fullPath = path.join(dirPath, entry.name);
-
-                if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
-
-                if (entry.isDirectory()) {
-                    const childRequests = await this.readAllRequests(fullPath);
-                    requests.push(...childRequests);
-                } else if (entry.name.endsWith('.j5request')) {
-                    try {
-                        const content = await fs.readFile(fullPath, 'utf-8');
-                        const req = parseJson<any>(content);
-                        requests.push(req);
-                    } catch (e) {
-                        console.error(`Error reading request ${fullPath}`, e);
-                    }
-                }
-            }
-        } catch (e) {
-            console.error(`Error reading dir ${dirPath}`, e);
-        }
-        return requests;
+        const limit = createConcurrencyLimiter(MAX_CONCURRENT_FS_OPS);
+        return this.readAllRequestsParallel(dirPath, limit);
     }
 
-    watch(dirPath: string, onChange: (event: string, path: string) => void) {
+    private async readAllRequestsParallel(
+        dirPath: string,
+        limit: <T>(task: () => Promise<T>) => Promise<T>
+    ): Promise<any[]> {
+        try {
+            const entries = await limit(() => fs.readdir(dirPath, { withFileTypes: true }));
+            const tasks: Array<Promise<any[]>> = [];
+
+            for (const entry of entries) {
+                if (entry.name.startsWith('.') || entry.name === 'node_modules') {
+                    continue;
+                }
+
+                const fullPath = path.join(dirPath, entry.name);
+
+                if (entry.isDirectory()) {
+                    tasks.push(this.readAllRequestsParallel(fullPath, limit));
+                } else if (entry.name.endsWith('.j5request')) {
+                    tasks.push(
+                        limit(async () => {
+                            try {
+                                const content = await fs.readFile(fullPath, 'utf-8');
+                                return [parseJson<any>(content)];
+                            } catch (e) {
+                                console.error(`Error reading request ${fullPath}`, e);
+                                return [];
+                            }
+                        })
+                    );
+                }
+            }
+
+            const nestedResults = await Promise.all(tasks);
+            return nestedResults.flat();
+        } catch (e) {
+            console.error(`Error reading dir ${dirPath}`, e);
+            return [];
+        }
+    }
+
+    watch(dirPath: string, onChange: (event: string, changedPath: string) => void) {
         this.stopWatch();
 
         this.watcher = chokidar.watch(dirPath, {
-            ignored: /(^|[\/\\])(\..|node_modules)/,
+            ignored: (candidatePath: string) => shouldIgnoreWatchedPath(dirPath, candidatePath),
             persistent: true,
             ignoreInitial: true,
-            depth: 99
+            depth: 99,
         });
 
-        this.watcher.on('all', (event: string, path: string) => {
-            onChange(event, path);
+        this.watcher.on('all', (event: string, changedPath: string) => {
+            onChange(event, changedPath);
         });
     }
 

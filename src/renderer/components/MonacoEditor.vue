@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { ref, watch, computed } from 'vue';
+import { shallowRef, watch, computed } from 'vue';
 import { VueMonacoEditor } from '@guolao/vue-monaco-editor';
 import { useThemeStore } from '@/renderer/stores/theme';
+import { LARGE_MONACO_DOCUMENT_BYTES } from '@/shared/utils/responseFormatter';
 
-interface Props {
+type Props = {
     modelValue: string;
     language?: string;
     readOnly?: boolean;
-}
+};
 
 const props = withDefaults(defineProps<Props>(), {
     language: 'json',
@@ -20,7 +21,7 @@ const emit = defineEmits<{
 }>();
 
 const themeStore = useThemeStore();
-const editorValue = ref(props.modelValue);
+const editorValue = shallowRef(props.modelValue);
 
 // Sincronizar cambios del padre al editor
 watch(() => props.modelValue, (newValue) => {
@@ -40,15 +41,30 @@ const editorTheme = computed(() => {
     return themeStore.theme === 'dark' ? 'vs-dark' : 'vs';
 });
 
-const editorOptions = computed(() => ({
-    automaticLayout: true,
-    formatOnPaste: true,
-    formatOnType: true,
-    minimap: { enabled: false },
-    scrollBeyondLastLine: false,
-    readOnly: props.readOnly,
-    theme: editorTheme.value,
-}));
+const isLargeDocument = computed(() => {
+    return editorValue.value.length >= LARGE_MONACO_DOCUMENT_BYTES;
+});
+
+const editorOptions = computed(() => {
+    const largeDoc = isLargeDocument.value;
+    return {
+        automaticLayout: true,
+        formatOnPaste: !props.readOnly && !largeDoc,
+        formatOnType: !props.readOnly && !largeDoc,
+        largeFileOptimizations: true,
+        folding: !largeDoc,
+        wordWrap: 'off' as const,
+        matchBrackets: (largeDoc ? 'never' : 'always') as 'never' | 'always',
+        occurrencesHighlight: (largeDoc ? 'off' : 'singleFile') as 'off' | 'singleFile',
+        selectionHighlight: !largeDoc,
+        links: !largeDoc,
+        renderValidationDecorations: (largeDoc ? 'off' : 'editable') as 'off' | 'editable',
+        minimap: { enabled: false },
+        scrollBeyondLastLine: false,
+        readOnly: props.readOnly,
+        theme: editorTheme.value,
+    };
+});
 
 function handleMount(editor: any, monaco: any) {
     if (!props.readOnly) {
