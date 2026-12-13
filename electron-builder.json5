@@ -57,7 +57,10 @@
     "target": [
       "AppImage",
       "tar.gz"
-    ]
+    ],
+    "executableName": "j5-request",
+    "category": "Utility",
+    "syncDesktopName": true
   },
   "appImage": {
     "artifactName": "${productName}-Linux-${version}.${ext}"

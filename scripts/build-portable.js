@@ -1,7 +1,10 @@
-const fs = require('fs-extra');
-const path = require('path');
-const { minify } = require('terser');
-const { createPackageWithOptions } = require('@electron/asar');
+import fs from 'fs-extra';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { minify } from 'terser';
+import { createPackageWithOptions } from '@electron/asar';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 async function buildPortable() {
   const rootDir = path.resolve(__dirname, '..');
@@ -68,4 +71,7 @@ async function buildPortable() {
   console.log('¡Versión portátil lista en release/portable!');
 }
 
-buildPortable().catch(console.error);
+buildPortable().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

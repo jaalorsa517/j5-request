@@ -8,10 +8,6 @@
   "homepage": "https://github.com/jaalorsa/j5-request",
   "desktopName": "j5-request",
   "type": "module",
-  "linux": {
-    "syncDesktopName": true,
-    "category": "Utility"
-  },
   "scripts": {
     "dev": "vite",
     "build": "pnpm run build:electron && electron-builder",
