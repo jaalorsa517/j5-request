@@ -19,15 +19,15 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v5
         with:
           version: 11
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: 'pnpm'
@@ -90,7 +90,7 @@ jobs:
           cd release && zip -r j5-request-portable.zip portable
 
       - name: Upload Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: release-${{ matrix.os }}
           path: |
@@ -107,17 +107,51 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Download Artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           path: all-releases
           merge-multiple: true
 
+      - name: Read Version
+        id: meta
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Create Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
+          name: "j5-request v${{ steps.meta.outputs.version }}"
+          body: |
+            ## j5-request v${{ steps.meta.outputs.version }}
+
+            Cliente de consumo de APIs multiplataforma bajo la filosofía **API-as-Code**, con colecciones versionables en Git, sin cuentas ni nubes propietarias.
+
+            ### Descarga e instalación
+
+            Descarga el archivo correspondiente a tu sistema operativo en la sección **Assets** más abajo:
+
+            - **Windows (x64):** `-Setup.exe` (instalador) o `-Portable.exe` (portátil, sin instalación). Los binarios están firmados con `jaalorsa-public.cer` (consulta la sección *Firma de Código* en el README para instalar el certificado).
+            - **macOS:** `.dmg` (instalador) o `.zip`
+            - **Linux (x86_64):** `.AppImage` (universal) o `.tar.gz`
+            - **Portátil multiplataforma:** `j5-request-portable.zip` (ejecutable sin permisos de administrador)
+
+            > Consulta la guía de configuración, SSL/TLS, certificados y uso en el [README del proyecto](https://github.com/jaalorsa517/j5-request#readme).
+
+            ### Soporte
+
+            ¿Encontraste un problema o tienes una sugerencia?
+            - Repórtalo o compártelo en [GitHub Issues](https://github.com/jaalorsa517/j5-request/issues).
+
+            ### Apoya el proyecto
+
+            **j5-request** es software libre y gratuito (licencia MIT). Si te resulta útil, considera apoyar su desarrollo con una donación:
+
+            [![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-blue.svg?style=for-the-badge&logo=paypal)](https://paypal.me/jaalorsa)
           files: |
             all-releases/*
             certs/jaalorsa-public.cer
