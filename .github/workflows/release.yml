@@ -58,7 +58,8 @@ jobs:
 
       - name: Build and Sign Electron App (Windows)
         if: matrix.os == 'windows-latest'
-        run: pnpm run build --publish never -c.forceCodeSigning=true
+        shell: bash
+        run: pnpm run build --publish never "--config.forceCodeSigning=true"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           WIN_CSC_LINK: ${{ secrets.JAALORSA_PFX }}
