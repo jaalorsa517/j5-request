@@ -213,6 +213,42 @@ Los valores encriptados se almacenan inline en el JSON con formato autodescripti
 - Archivos existentes sin valores encriptados se cargan normalmente.
 - Al guardar, solo se encriptan las variables marcadas como `secret` a partir de ese momento.
 
+## Firma de Código (Code Signing)
+
+Para garantizar la integridad de los ejecutables `.exe` distribuidos en Windows, J5-Request firma sus binarios con un certificado autofirmado.
+
+> ⚠️ **Seguridad:** Descarga `jaalorsa-public.cer` **únicamente** desde la sección oficial de [Releases](https://github.com/jaalorsa517/j5-request/releases) del repositorio. Nunca instales certificados raíz de fuentes no verificadas.
+
+### Instalación del Certificado en Windows
+
+#### Opción 1: Asistente Gráfico (GUI)
+1. Descarga el archivo `jaalorsa-public.cer` desde la sección de **Releases** en GitHub.
+2. Haz doble clic sobre `jaalorsa-public.cer` y pulsa **Instalar certificado...**.
+3. En *Ubicación del almacén*, selecciona **Usuario actual** (o *Equipo local* si requieres aplicarlo a todos los usuarios con permisos de administrador) y pulsa **Siguiente**.
+4. Selecciona **Colocar todos los certificados en el siguiente almacén** (*Place all certificates in the following store*) y haz clic en **Examinar...**.
+5. Elige **Entidades de certificación raíz de confianza** (*Trusted Root Certification Authorities*) y pulsa **Aceptar** → **Siguiente** → **Finalizar**.
+6. Acepta la advertencia de seguridad de Windows haciendo clic en **Sí** para confirmar la instalación.
+
+#### Opción 2: PowerShell
+```powershell
+Import-Certificate -FilePath ".\jaalorsa-public.cer" -CertStoreLocation Cert:\CurrentUser\Root
+```
+
+#### Verificación
+Haz clic derecho sobre el `.exe` descargado → **Propiedades** → pestaña **Firmas digitales** → selecciona el firmante (`jaalorsa`) → **Detalles**. Debe indicar *"Esta firma digital es correcta"*.
+
+### Para Desarrolladores (GitHub Actions)
+Los ejecutables de Windows (`.exe`) se firman automáticamente en GitHub Actions mediante `electron-builder` usando los secretos del repositorio (`WIN_CSC_LINK` y `WIN_CSC_KEY_PASSWORD`). **Nunca subas archivos `.pfx` ni `.key` al repositorio.**
+
+1. Convierte tu `.pfx` local a Base64 en una sola línea:
+   ```bash
+   base64 -w 0 certs/jaalorsa-codesign.pfx
+   ```
+2. Configura los siguientes **Environment Secrets** en el entorno `production` de GitHub (*Settings → Environments → `production` → Environment secrets*):
+   - `JAALORSA_PFX`: contenido Base64 del archivo `.pfx`.
+   - `JAALORSA_PFX_PASSWORD`: contraseña del archivo `.pfx`.
+3. Solo el certificado público `certs/jaalorsa-public.cer` se versiona en el repositorio y se adjunta automáticamente en cada Release.
+
 ## Versión Portátil (Cross-Platform)
 
 Además de los instaladores nativos (.exe, .dmg, .AppImage), J5-Request ofrece una **Versión Portátil** minificada que permite ejecutar la aplicación sin requerir permisos de administrador.
@@ -230,3 +266,7 @@ Además de los instaladores nativos (.exe, .dmg, .AppImage), J5-Request ofrece u
    ```bash
    npm start
    ```
+
+## Licencia
+
+Este proyecto se distribuye bajo la [Licencia MIT](LICENSE).

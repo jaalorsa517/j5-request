@@ -11,6 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ${{ matrix.os }}
+    environment: production
     strategy:
       fail-fast: false
       matrix:
@@ -49,10 +50,37 @@ jobs:
       - name: Run Tests
         run: pnpm test
 
-      - name: Build Electron App
+      - name: Build Electron App (Linux/macOS)
+        if: matrix.os != 'windows-latest'
         run: pnpm run build --publish never
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and Sign Electron App (Windows)
+        if: matrix.os == 'windows-latest'
+        run: pnpm run build --publish never -c.forceCodeSigning=true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WIN_CSC_LINK: ${{ secrets.JAALORSA_PFX }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.JAALORSA_PFX_PASSWORD }}
+
+      - name: Verify Windows Code Signatures (Setup & Portable)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $exes = Get-ChildItem -Path release -Filter "*.exe"
+          if ($exes.Count -lt 2) {
+            Write-Error "Expected both Setup and Portable .exe files, found $($exes.Count)"
+            exit 1
+          }
+          foreach ($exe in $exes) {
+            $sig = Get-AuthenticodeSignature -FilePath $exe.FullName
+            Write-Host "$($exe.Name): Status=$($sig.Status), Subject=$($sig.SignerCertificate.Subject)"
+            if ($null -eq $sig.SignerCertificate -or $sig.Status -eq 'NotSigned' -or $sig.Status -eq 'HashMismatch') {
+              Write-Error "Executable signature invalid or missing: $($exe.Name)"
+              exit 1
+            }
+          }
 
       - name: Build Portable Version
         if: matrix.os == 'ubuntu-latest'
@@ -89,7 +117,9 @@ jobs:
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          files: all-releases/*
+          files: |
+            all-releases/*
+            certs/jaalorsa-public.cer
           draft: false
           prerelease: false
         env:
